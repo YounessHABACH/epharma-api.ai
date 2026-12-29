@@ -10,7 +10,7 @@ Management application for a small pharmacy:
 
 ## 2. Tech Stack & Project Structure
 - **Runtime / Language:** Java, Spring boot, PostgreSQL
-- **Testing:** Junit5, Mockito, Cucumber, Testcontainers
+- **Testing:** Junit5, Mockito, Cucumber, Testcontainers (the last two are planned, not in `pom.xml` yet)
 - **Base package:** com.ynshb
 
 ## 3.Database
@@ -18,6 +18,8 @@ Management application for a small pharmacy:
 - DLL auto is: `validate`
 - Database schema come from: `./db/schema.sql`
 - Database demo data comes from `./db/demo-data.sql`
+- Create or refresh it: `psql -U postgres -f db/schema.sql -f db/demo-data.sql`
+- Connection settings: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` environment variables
 
 ## 4. Exception
 All handled in `GlobalExceptionHandler`, returning `ErrorResponse` JSON:
@@ -32,7 +34,7 @@ All handled in `GlobalExceptionHandler`, returning `ErrorResponse` JSON:
 ## 5. Commands (Update as initialized)
 - Install dependencies: `mvn install`
 - Run unit tests: `mvn test`
-- Run integration tests: `mvn integration-test`
+- Run integration tests: `mvn verify` (needs the Failsafe plugin, not configured in `pom.xml` yet)
 - Run full test suite: `mvn verify`
 - Typecheck & Lint: `mvn compile`
 - Start dev server / CLI: `mvn spring-boot:run`
@@ -41,25 +43,25 @@ All handled in `GlobalExceptionHandler`, returning `ErrorResponse` JSON:
 - **Zero Regression:** Before marking any task complete, the entire test suite (`unit` + `integration`) and typechecker must pass.
 - **Critical Pharmacy Business Rules:**
     - Medication stock quantity can never be negative.
-    - Expired batches (`expiryDate < today`) cannot be sold or dispensed.
+    - Expired batches (`expiry_date < today`) cannot be sold or dispensed.
     - **FEFO (First Expired, First Out):** When dispensing medication across multiple batches, always deduct stock from the valid batch with the earliest expiration date first.
-    - **Low Stock Alert:** Whenever `quantity <= minThreshold`, the medication must be flagged in low-stock alerts. (minThreshold is 5)
-    - **Prescription Enforcement:** Medications flagged as `requiresPrescription: true` cannot be dispensed without a recorded prescription reference/validation.
+    - **Low Stock Alert:** Whenever sellable stock (sum of `quantity_remaining` over non-expired batches) is `<= medicines.reorder_level`, the medication must be flagged in low-stock alerts.
+    - **Prescription Enforcement:** Medications flagged as `requires_prescription = true` cannot be dispensed without a recorded prescription reference/validation.
     - **Auditability:** Never hard-delete completed sales or stock movements; preserve an immutable audit trail (use cancellations/refunds instead).
 - **Clean Code:** Short, single-responsibility functions, strict data typing (no `Object`), and explicit domain errors (handled in global ExceptionHandler never use empty `catch` blocks).
 - **Spec-First Rule:** No feature implementation may start without an approved spec file at `docs/specs/<feature-slug>.md`.
 
 ## 7. Mandatory Multi-Agent Pipeline
-For every new feature, strictly follow this sequential workflow:
+For every new feature, strictly follow this sequential workflow. Agents are defined in `.claude/agents/`, and `/new-feature` runs them in order:
 1. **`business-definition-agent` (Requirements):** Drafts `docs/specs/<feature-slug>.md` (business need, pharmacy rules, edge/error cases, acceptance criteria).
 2. **`developer-agent` (Implementation):** Implements the feature strictly according to the spec inside `src/`.
-3. **`test-agent` (QA & Verification):** Writes and runs unit tests (`tests/unit/`) and integration tests (`tests/integration/`), verifying zero regression. If any bug is found, hands back to `developer-agent`.
+3. **`test-agent` (QA & Verification):** Writes and runs unit tests (`*Test.java`) and integration tests (`*IT.java`) under `src/test/java`, verifying zero regression. If any bug is found, hands back to `developer-agent`.
 4. **`validator-agent` (Audit & Git):** Audits the code, test coverage, and `git diff`. If everything passes, creates branch `feature/<ticket-number>-<feature-slug>`, commits using Conventional Commits (`feat:`, `fix:`, `hotfix:`, `test:`), and pushes to GitHub.
 
 ## 8. Code & Git Conventions
 - **Dates & Currency:** 
   - Store all dates in ISO format (`YYYY-MM-DD` for expiry dates, UTC timestamps for sales). 
-  - Store monetary values as integer cents (e.g., `1250` for `12.50`) to avoid floating-point rounding bugs.
+  - Store monetary values as `NUMERIC` in the database and `BigDecimal` in Java, as in `db/schema.sql`. Never use `float` or `double`.
 - **Git Safety:** 
   - Create feature branch for each new development task
   - Never commit directly to `main`. 
