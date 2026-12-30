@@ -1,0 +1,332 @@
+openapi: 3.1.0
+info:
+  title: PharmaStock medicine catalogue
+  version: "1.0"
+  description: >
+    Register, find, correct and withdraw medicines. Medicines are never deleted.
+    There is no authentication yet. Any path can also return 405, 406, 415 or 500
+    with an ErrorResponse body.
+tags:
+  - name: medicines
+paths:
+  /api/v1/medicines:
+    post:
+      tags: [medicines]
+      operationId: createMedicine
+      summary: Add a medicine
+      description: A new medicine is always active.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MedicineCreateRequest"
+            example:
+              name: Efferalgan
+              genericName: Paracetamol
+              strength: 500 mg
+              form: TABLET
+              unitsPerPack: 16
+              price: 2.50
+              sku: PAIN-EFF-500
+              requiresPrescription: false
+              reorderLevel: 10
+              categoryId: 1
+      responses:
+        "201":
+          description: Created
+          headers:
+            Location:
+              description: Address of the new medicine
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedicineResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnknownCategory"
+    get:
+      tags: [medicines]
+      operationId: listMedicines
+      summary: List medicines
+      parameters:
+        - name: search
+          in: query
+          description: >
+            Part of the name or generic name, ignoring case. Taken literally: % and _ are not
+            wildcards. Blank means no search.
+          schema:
+            type: string
+        - name: categoryId
+          in: query
+          description: Category to keep. An unknown category gives an empty page.
+          schema:
+            type: integer
+            format: int64
+        - name: active
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: page
+          in: query
+          description: Page number, starting at 0. An invalid value is read as 0.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          description: >
+            Page size. A larger value is reduced to 100. An invalid value, or a value below 1,
+            is read as 20.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: sort
+          in: query
+          description: >
+            A field of MedicineResponse, optionally followed by ",asc" or ",desc". May be repeated.
+            Sorted by name when absent.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          example: ["price,desc"]
+      responses:
+        "200":
+          description: One page of medicines
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedicinePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/v1/medicines/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags: [medicines]
+      operationId: getMedicine
+      summary: Get one medicine, active or not
+      responses:
+        "200":
+          description: The medicine
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedicineResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [medicines]
+      operationId: updateMedicine
+      summary: Replace a medicine
+      description: All fields are replaced. Setting active to true reactivates a withdrawn medicine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MedicineUpdateRequest"
+      responses:
+        "200":
+          description: The updated medicine
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedicineResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnknownCategory"
+    delete:
+      tags: [medicines]
+      operationId: deactivateMedicine
+      summary: Withdraw a medicine
+      description: Sets active to false. Succeeds also when the medicine is already inactive.
+      responses:
+        "204":
+          description: Withdrawn
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  responses:
+    BadRequest:
+      description: >
+        Invalid field values (listed in fieldErrors), malformed JSON, unknown form, a decimal for a
+        whole number, a parameter of the wrong type or an unknown sort property
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: No medicine has this id
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: >
+        The sku, or the combination of name, strength, form and unitsPerPack, is already used,
+        possibly by an inactive medicine
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnknownCategory:
+      description: The category does not exist
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    MedicineForm:
+      type: string
+      enum: [TABLET, CAPSULE, SYRUP, CREAM, INHALER]
+    MedicineCreateRequest:
+      type: object
+      required:
+        - name
+        - genericName
+        - strength
+        - form
+        - unitsPerPack
+        - price
+        - sku
+        - requiresPrescription
+        - reorderLevel
+        - categoryId
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          description: Brand name, not blank
+        genericName:
+          type: string
+          maxLength: 200
+          description: Active ingredient, not blank
+        strength:
+          type: string
+          maxLength: 50
+          description: Not blank
+        form:
+          $ref: "#/components/schemas/MedicineForm"
+        unitsPerPack:
+          type: integer
+          format: int32
+          minimum: 1
+        description:
+          type: [string, "null"]
+        price:
+          type: number
+          minimum: 0
+          maximum: 99999999.99
+          multipleOf: 0.01
+          description: Selling price of one pack
+        sku:
+          type: string
+          maxLength: 100
+          description: Not blank
+        requiresPrescription:
+          type: boolean
+        reorderLevel:
+          type: integer
+          format: int32
+          minimum: 0
+        categoryId:
+          type: integer
+          format: int64
+    MedicineUpdateRequest:
+      allOf:
+        - $ref: "#/components/schemas/MedicineCreateRequest"
+        - type: object
+          required: [active]
+          properties:
+            active:
+              type: boolean
+    MedicineResponse:
+      allOf:
+        - $ref: "#/components/schemas/MedicineUpdateRequest"
+        - type: object
+          required: [id, categoryName, createdAt, updatedAt]
+          properties:
+            id:
+              type: integer
+              format: int64
+            categoryName:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    MedicinePage:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/MedicineResponse"
+        page:
+          type: object
+          properties:
+            size:
+              type: integer
+            number:
+              type: integer
+            totalElements:
+              type: integer
+              format: int64
+            totalPages:
+              type: integer
+              format: int64
+    ErrorResponse:
+      type: object
+      required: [timestamp, status, error, message, path, fieldErrors]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+        path:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
