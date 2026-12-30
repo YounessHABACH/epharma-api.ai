@@ -1,0 +1,333 @@
+openapi: 3.1.0
+info:
+  title: PharmaStock medicine batches
+  version: "1.0"
+  description: >
+    Record deliveries, find expired and near-expiry batches and read the sellable stock of a
+    medicine. Batches are never corrected or deleted. Today is the date in the server's time zone.
+    There is no authentication yet. Any path can also return 405, 406, 415 or 500
+    with an ErrorResponse body.
+tags:
+  - name: batches
+  - name: stock
+paths:
+  /api/v1/batches:
+    post:
+      tags: [batches]
+      operationId: receiveBatch
+      summary: Receive a batch
+      description: >
+        All received packs are in stock. quantityRemaining and receivedAt are ignored if sent.
+        Checks run in this order: request validation (400), medicine (422), expiry date (422),
+        duplicate (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchCreateRequest"
+            example:
+              medicineId: 1
+              batchNumber: DOL-A2
+              expiryDate: "2028-05-10"
+              quantityReceived: 100
+              purchasePrice: 1.45
+      responses:
+        "201":
+          description: Created
+          headers:
+            Location:
+              description: Address of the new batch
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchResponse"
+        "400":
+          description: >
+            Invalid field values (listed in fieldErrors), malformed JSON, a decimal
+            quantityReceived, or an expiryDate that is not an existing date as YYYY-MM-DD
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The medicine already has a batch with this number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Unknown or inactive medicine, or a batch that is already expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/batches/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags: [batches]
+      operationId: getBatch
+      summary: Get one batch
+      responses:
+        "200":
+          description: The batch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: No batch has this id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/batches/expired:
+    get:
+      tags: [batches]
+      operationId: listExpiredBatches
+      summary: List expired batches
+      description: >
+        Batches that expired before today and still have packs, including those of inactive
+        medicines. Always ordered by expiryDate then id; sort is ignored.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of batches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchPage"
+  /api/v1/batches/near-expiry:
+    get:
+      tags: [batches]
+      operationId: listNearExpiryBatches
+      summary: List near-expiry batches
+      description: >
+        Batches with packs that expire from today to today plus days, both included, including
+        those of inactive medicines. Always ordered by expiryDate then id; sort is ignored.
+      parameters:
+        - name: days
+          in: query
+          description: Length of the period. An empty value is read as 90.
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            maximum: 365
+            default: 90
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: One page of batches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchPage"
+        "400":
+          description: days is not a number, or outside 0 to 365 (listed in fieldErrors)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/medicines/{id}/stock:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags: [stock]
+      operationId: getMedicineStock
+      summary: Get the sellable stock of a medicine, active or not
+      responses:
+        "200":
+          description: The stock
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: No medicine has this id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Page number, starting at 0. An invalid value is read as 0.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: >
+        Page size. A larger value is reduced to 100. An invalid value, or a value below 1,
+        is read as 20.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    BadRequest:
+      description: The id is not a number
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    BatchCreateRequest:
+      type: object
+      required:
+        - medicineId
+        - batchNumber
+        - expiryDate
+        - quantityReceived
+        - purchasePrice
+      properties:
+        medicineId:
+          type: integer
+          format: int64
+          description: An existing, active medicine
+        batchNumber:
+          type: string
+          maxLength: 50
+          description: Not blank. Stored and compared exactly as sent.
+        expiryDate:
+          type: string
+          format: date
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: Today or later
+        quantityReceived:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Number of packs
+        purchasePrice:
+          type: number
+          minimum: 0
+          maximum: 99999999.99
+          multipleOf: 0.01
+          description: Cost of one pack
+    BatchResponse:
+      type: object
+      required:
+        - id
+        - medicineId
+        - medicineName
+        - batchNumber
+        - expiryDate
+        - quantityReceived
+        - quantityRemaining
+        - purchasePrice
+        - receivedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        medicineId:
+          type: integer
+          format: int64
+        medicineName:
+          type: string
+        batchNumber:
+          type: string
+        expiryDate:
+          type: string
+          format: date
+        quantityReceived:
+          type: integer
+          format: int32
+        quantityRemaining:
+          type: integer
+          format: int32
+        purchasePrice:
+          type: number
+        receivedAt:
+          type: string
+          format: date-time
+    StockResponse:
+      type: object
+      required: [medicineId, sellableQuantity, reorderLevel, lowStock]
+      properties:
+        medicineId:
+          type: integer
+          format: int64
+        sellableQuantity:
+          type: integer
+          format: int64
+          description: Packs left in batches that are not expired
+        reorderLevel:
+          type: integer
+          format: int32
+        lowStock:
+          type: boolean
+          description: True when sellableQuantity is at or below reorderLevel
+    BatchPage:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/BatchResponse"
+        page:
+          type: object
+          properties:
+            size:
+              type: integer
+            number:
+              type: integer
+            totalElements:
+              type: integer
+              format: int64
+            totalPages:
+              type: integer
+              format: int64
+    ErrorResponse:
+      type: object
+      required: [timestamp, status, error, message, path, fieldErrors]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+        path:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,11 +16,13 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -32,6 +35,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Set<String> DUPLICATE_CONSTRAINTS = Set.of("uk_medicines_sku", "uk_medicines_pack");
+
+    private static final String DUPLICATE_BATCH_CONSTRAINT = "uk_medicine_batches_number";
 
     private static final String UNEXPECTED_ERROR_MESSAGE = "An unexpected error occurred";
 
@@ -88,18 +93,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Handles a database constraint failure. Only the unique constraints of a medicine mean a
-     * duplicate, which happens when two simultaneous writes both pass the service check.
+     * Handles a database constraint failure. Only the unique constraints of a medicine or a batch
+     * mean a duplicate, which happens when two simultaneous writes both pass the service check.
      *
      * @param exception the failure
      * @param request   the failed request
-     * @return 409 response for a duplicate medicine, otherwise 500
+     * @return 409 response for a duplicate medicine or batch, otherwise 500
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrity(
             DataIntegrityViolationException exception, HttpServletRequest request) {
-        if (isDuplicateMedicine(exception)) {
+        String constraint = constraintName(exception);
+        if (DUPLICATE_CONSTRAINTS.contains(constraint)) {
             return respond(HttpStatus.CONFLICT, "A medicine with the same SKU or pack already exists", request);
+        }
+        if (DUPLICATE_BATCH_CONSTRAINT.equals(constraint)) {
+            return respond(HttpStatus.CONFLICT, "A batch with this number already exists for the medicine", request);
         }
         return handleUnexpected(exception, request);
     }
@@ -137,6 +146,43 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .toList();
         ErrorResponse body = errorBody(status, "Validation failed", path(request), fieldErrors);
         return super.handleExceptionInternal(exception, body, jsonHeaders(headers), status, request);
+    }
+
+    /**
+     * Handles request parameters that fail validation, listing every rejected parameter.
+     *
+     * @param exception the failure
+     * @param headers   headers for the response
+     * @param status    status chosen by the base class
+     * @param request   the failed request
+     * @return 400 response with the field errors, or a generic 500 for an invalid return value
+     */
+    @Override
+    protected ResponseEntity<Object> handleHandlerMethodValidationException(
+            HandlerMethodValidationException exception,
+            HttpHeaders headers,
+            HttpStatusCode status,
+            WebRequest request) {
+        if (status.is5xxServerError()) {
+            return super.handleHandlerMethodValidationException(exception, headers, status, request);
+        }
+        List<ErrorResponse.FieldError> fieldErrors = exception.getParameterValidationResults().stream()
+                .flatMap(this::toFieldErrors)
+                .toList();
+        ErrorResponse body = errorBody(status, "Validation failed", path(request), fieldErrors);
+        return super.handleExceptionInternal(exception, body, jsonHeaders(headers), status, request);
+    }
+
+    /**
+     * Turns the errors of one parameter into field errors.
+     *
+     * @param result validation result of the parameter
+     * @return one field error per broken constraint
+     */
+    private Stream<ErrorResponse.FieldError> toFieldErrors(ParameterValidationResult result) {
+        String parameter = result.getMethodParameter().getParameterName();
+        return result.getResolvableErrors().stream()
+                .map(error -> new ErrorResponse.FieldError(parameter, error.getDefaultMessage()));
     }
 
     /**
@@ -186,18 +232,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Tells whether a constraint failure comes from a unique constraint of a medicine.
+     * Finds the name of the database constraint behind a failure.
      *
      * @param exception the failure
-     * @return true for a duplicate SKU or pack
+     * @return the constraint name in lower case, or an empty string if it is unknown
      */
-    private boolean isDuplicateMedicine(DataIntegrityViolationException exception) {
+    private String constraintName(DataIntegrityViolationException exception) {
         for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
             if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
-                return DUPLICATE_CONSTRAINTS.contains(violation.getConstraintName().toLowerCase(Locale.ROOT));
+                return violation.getConstraintName().toLowerCase(Locale.ROOT);
             }
         }
-        return false;
+        return "";
     }
 
     /**
