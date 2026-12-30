@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # PharmaStock — Instructions & Engineering Rules
 Name: epharma-ai-api
 
@@ -18,8 +22,10 @@ Management application for a small pharmacy:
 - DLL auto is: `validate`
 - Database schema come from: `./db/schema.sql`
 - Database demo data comes from `./db/demo-data.sql`
-- Create or refresh it: `psql -U postgres -f db/schema.sql -f db/demo-data.sql`
-- Connection settings: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` environment variables
+- Start PostgreSQL: copy `.env.example` to `.env`, set the passwords, then `docker compose up -d --wait`
+- Create it: `cat db/schema.sql db/demo-data.sql | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d postgres'`
+- Re-running adds only missing tables and rows; it does not alter existing tables.
+- Connection settings: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, from the environment or `.env`
 
 ## 4. Exception
 All handled in `GlobalExceptionHandler`, returning `ErrorResponse` JSON:
@@ -36,8 +42,18 @@ All handled in `GlobalExceptionHandler`, returning `ErrorResponse` JSON:
 - Run unit tests: `mvn test`
 - Run integration tests: `mvn verify` (needs the Failsafe plugin, not configured in `pom.xml` yet)
 - Run full test suite: `mvn verify`
-- Typecheck & Lint: `mvn compile`
+- Typecheck: `mvn test-compile` (no linter is configured)
 - Start dev server / CLI: `mvn spring-boot:run`
+- Run one test class or method: `mvn test -Dtest=ClassName` or `-Dtest=ClassName#methodName`
+- Tests need the database running (`ddl-auto=validate` checks entities against it).
+- There is no Maven wrapper; use `mvn`.
+
+## Architecture
+- Layered: `controller` → `service` (+ `impl`) → `repository`, with `entity`, `dto`, `mapper`, `exception`, `config` under `com.ynshb`. Only the application class exists so far.
+- `db/schema.sql` is the source of truth: write entities to match it. There is no Flyway or Liquibase.
+- Stock is not a column on `medicines`; it is the sum of `medicine_batches.quantity_remaining`.
+- A `sale_items` row points to a batch, not a medicine, so one sale line can split into several rows under FEFO.
+- Hooks in `.claude/settings.json` run `mvn test-compile` after each Java edit, and block force-pushes and commits or pushes on `main`.
 
 ## 6. Strict Development & Domain Rules
 - **Zero Regression:** Before marking any task complete, the entire test suite (`unit` + `integration`) and typechecker must pass.
