@@ -1,0 +1,59 @@
+# Local development database. Credentials come from .env (see .env.example). Start: docker compose up -d --wait   Stop: docker compose down
+name: epharma-api.ai
+
+services:
+  db:
+    image: postgres:19
+    container_name: pharmacy-db
+    restart: "no" # starts only when you ask for it
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:?set DB_USERNAME in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - ./db/data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${DB_USERNAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: pharmacy-pgadmin
+    restart: "no"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:?set PGADMIN_EMAIL in .env}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    configs:
+      - source: pgadmin-servers
+        target: /pgadmin4/servers.json
+    depends_on:
+      db:
+        condition: service_healthy
+
+configs:
+  # Registers the database in pgAdmin on its first start.
+  pgadmin-servers:
+    content: |
+      {
+        "Servers": {
+          "1": {
+            "Name": "PharmaStock",
+            "Group": "Servers",
+            "Host": "db",
+            "Port": 5432,
+            "MaintenanceDB": "pharmacy_db",
+            "Username": "${DB_USERNAME}",
+            "SSLMode": "prefer"
+          }
+        }
+      }
+
+volumes:
+  pgadmin-data:
