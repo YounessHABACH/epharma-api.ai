@@ -290,3 +290,5 @@ CREATE INDEX IF NOT EXISTS idx_prescriptions_status    ON prescriptions    (stat
 -- Daily and monthly sales reports
 CREATE INDEX IF NOT EXISTS idx_sales_created_at        ON sales            (created_at);
 
+-- Without this, psql rolls everything back when the script ends.
+COMMIT;

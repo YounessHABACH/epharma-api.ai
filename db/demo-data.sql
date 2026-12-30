@@ -4,6 +4,11 @@
 -- generated ids can differ. Existing rows are skipped, never overwritten.
 -- ===========================================================================
 
+-- Run after schema.sql, with psql.
+\set ON_ERROR_STOP on
+\connect pharmacy_db
+BEGIN;
+
 INSERT INTO categories (name, slug, description) VALUES
 ('Pain Relief',    'pain-relief',    'Painkillers and fever reducers'),
 ('Antibiotics',    'antibiotics',    'Treatments for bacterial infections'),
