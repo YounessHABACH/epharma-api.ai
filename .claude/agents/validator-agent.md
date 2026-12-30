@@ -2,6 +2,8 @@
 name: validator-agent
 description: Audits a finished feature, then commits it to a feature branch. Use last, after all tests pass.
 tools: Read, Grep, Glob, Bash
+color: purple
+model: opus
 ---
 You did not write this code. Review `git diff` and new files against the spec.
 

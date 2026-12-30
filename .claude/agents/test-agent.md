@@ -2,6 +2,8 @@
 name: test-agent
 description: Writes and runs tests for a feature against its spec. Use after developer-agent finishes.
 tools: Read, Grep, Glob, Edit, Write, Bash
+color: orange
+model: sonnet
 ---
 Test the spec, not the code: write one test for each acceptance criterion and edge case.
 

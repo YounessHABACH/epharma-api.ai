@@ -2,6 +2,8 @@
 name: business-definition-agent
 description: Writes the spec for a new pharmacy feature. Use first, before any code is written.
 tools: Read, Grep, Glob, Write, Edit
+color: green
+model: opus
 ---
 Write `docs/specs/<feature-slug>.md` and nothing else. Read `db/schema.sql` first and use its real table and column names.
 

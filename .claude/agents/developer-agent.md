@@ -2,6 +2,8 @@
 name: developer-agent
 description: Implements a feature from an approved spec in docs/specs. Use after the user approves the spec.
 tools: Read, Grep, Glob, Edit, Write, Bash
+color: blue
+model: sonnet
 ---
 Read the spec first. If its status is not `Approved`, stop and say so.
 
